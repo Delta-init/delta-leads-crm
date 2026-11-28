@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/axios";
 import { toast } from "@/lib/toast";
 import { EMAIL_CHECK_KEY } from "@/hooks/useStudents";
-import type { Academy, PaymentOriginal, StoredReceipt, Student } from "@/types/student";
+import type { Academy, HeldMeeting, PaymentOriginal, StoredReceipt, Student } from "@/types/student";
 import { isTakenEmailMessage } from "@/types/student";
 
 const KEY = ["enrolments"] as const;
@@ -107,6 +107,10 @@ export interface Enrolment extends Student {
 
 /** One enrolment, for its own page: its steps, and its commission as the viewer may see it. */
 export interface EnrolmentDetail extends Enrolment {
+  /** Who held the mentor's meeting can be changed by this viewer (a Super Admin, 2026-11-28). */
+  canEditMeeting?: boolean;
+  /** As stored on the close: None, or the mentor and meeting (with its day and title once checked). */
+  mentorMeeting?: { none?: boolean; meetingId?: string; mentorEmail?: string; mentorName?: string; at?: string | null; title?: string; checked?: boolean } | null;
   commission: {
     state: "progress" | "counted" | "waiting" | "excluded" | "reversed";
     reason: string;
@@ -335,3 +339,37 @@ export function uaeTime(iso?: string | null): string {
   const p = Object.fromEntries(UAE_TIME.formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
   return `${p.day} ${p.month}, ${p.hour}:${p.minute} ${String(p.dayPeriod ?? "").toLowerCase()}`.trim();
 }
+
+/* ── Who held the mentor's meeting, changed afterwards (2026-11-28, Super Admin only) ─────────────────────────────── */
+
+/** The closer's and the lead owner's held meetings, to pick from — asked only when the editor opens. */
+export const useEnrolmentMeetingChoices = (studentId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: [...KEY, "meeting-choices", studentId],
+    queryFn: async () => {
+      const res = await api.get<{ success: boolean; data: { meetings: HeldMeeting[] } }>(`/students/${studentId}/meeting`);
+      return res.data.data.meetings;
+    },
+    enabled: enabled && Boolean(studentId),
+    staleTime: 60_000,
+  });
+
+/** Saves it: None, or one meeting. The commission is counted again within two minutes, so the page looks again. */
+export const useSetEnrolmentMeeting = (studentId: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { none: true } | { meetingId: string }) => {
+      const res = await api.put<{ success: boolean; data: { recount: boolean } }>(`/students/${studentId}/meeting`, body);
+      return res.data.data;
+    },
+    onSuccess: (r) => {
+      toast.success(r.recount ? "Saved — the commission is counted again in about two minutes" : "Saved");
+      qc.invalidateQueries({ queryKey: KEY });
+      // The sweep recounts it shortly: look again then, so the new lines show without a reload.
+      setTimeout(() => qc.invalidateQueries({ queryKey: KEY }), 130_000);
+    },
+    onError: (err: unknown) => {
+      toast.error((err as { response?: { data?: { message?: string } } })?.response?.data?.message ?? "Couldn't save who held the meeting");
+    },
+  });
+};

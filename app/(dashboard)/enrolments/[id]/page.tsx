@@ -4,15 +4,16 @@ import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { AlertTriangle, ArrowLeft, Coins, GraduationCap, ListChecks, Loader2, Pencil, Send, Undo2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CalendarCheck, Coins, GraduationCap, ListChecks, Loader2, Pencil, Send, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { fmtAcademy } from "@/lib/currency";
 import { AcademyBadge } from "@/components/students/AcademyBadge";
 import { aed, inr, ROLE_LABEL, STATE_LABEL, monthLabel } from "@/lib/commission";
 import { useAuthStore } from "@/lib/store/authStore";
-import { useEnrolment, useRequestInvoice, sendBackState, uaeTime, type EnrolmentDetail } from "@/hooks/useEnrolments";
+import { useEnrolment, useRequestInvoice, sendBackState, uaeTime, useEnrolmentMeetingChoices, useSetEnrolmentMeeting, type EnrolmentDetail } from "@/hooks/useEnrolments";
 import { EnrolmentStepsList } from "@/components/students/EnrolmentSteps";
 import { CorrectEnrolmentDialog } from "@/components/students/CorrectEnrolmentDialog";
 import { AddEnrolmentEmail } from "@/components/students/AddEnrolmentEmail";
@@ -56,6 +57,7 @@ export default function EnrolmentPage() {
             </p>
             <EnrolmentStepsList steps={e.steps} />
           </section>
+          <MeetingCard e={e} />
           <CommissionCard e={e} />
         </>
       )}
@@ -133,6 +135,98 @@ function Header({ e }: { e: EnrolmentDetail }) {
         </p>
       )}
       {correcting && <CorrectEnrolmentDialog studentId={e._id} open onClose={() => setCorrecting(false)} />}
+    </section>
+  );
+}
+
+const meetingDay = (iso?: string | null) =>
+  iso ? new Date(iso).toLocaleString("en-AE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Dubai" }) : "";
+
+/**
+ * Who held the mentor's meeting the sale was made with (the user, 2026-11-28): shown to everyone who sees the
+ * enrolment, changed by a Super Admin only — None, or one of the closer's (or lead owner's) held meetings. Saving it
+ * counts the commission again: the mentor's meeting fee comes off the lines, or no longer does.
+ */
+function MeetingCard({ e }: { e: EnrolmentDetail }) {
+  const [editing, setEditing] = useState(false);
+  const [mentor, setMentor] = useState("");
+  const [meetingId, setMeetingId] = useState("");
+  const choices = useEnrolmentMeetingChoices(e._id, editing);
+  const save = useSetEnrolmentMeeting(e._id);
+  const m = e.mentorMeeting;
+  const meetings = choices.data ?? [];
+  const mentors = meetings.reduce<{ email: string; name: string; count: number }[]>((acc, x) => {
+    const had = acc.find((a) => a.email === x.mentor.email);
+    if (had) had.count++; else acc.push({ email: x.mentor.email, name: x.mentor.name, count: 1 });
+    return acc;
+  }, []);
+  const ofMentor = meetings.filter((x) => x.mentor.email === mentor);
+  const open = () => {
+    setMentor(m?.none ? "none" : m?.mentorEmail ?? "");
+    setMeetingId(m?.meetingId ?? "");
+    setEditing(true);
+  };
+  const ready = mentor === "none" || (!!mentor && ofMentor.some((x) => x.id === meetingId));
+  const submit = () => save.mutate(mentor === "none" ? { none: true } : { meetingId }, { onSuccess: () => setEditing(false) });
+
+  return (
+    <section className="rounded-xl border border-border/50 bg-card p-5">
+      <div className="flex items-center justify-between gap-3">
+        <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary"><CalendarCheck className="h-4 w-4" /></span>
+          Meeting done by
+        </p>
+        {e.canEditMeeting && !editing && (
+          <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs" onClick={open}>
+            <Pencil className="h-3 w-3" /> Edit
+          </Button>
+        )}
+      </div>
+
+      {!editing ? (
+        <p className="mt-2 text-sm text-foreground">
+          {!m ? <span className="text-muted-foreground">Not said at the close</span>
+            : m.none ? <span className="text-muted-foreground">None — no mentor held a meeting</span>
+              : <>{m.mentorName || m.mentorEmail}<span className="text-muted-foreground">{m.at ? ` · ${meetingDay(m.at)}` : ""}{m.title ? ` · ${m.title}` : ""}</span></>}
+        </p>
+      ) : (
+        <div className="mt-3 space-y-3">
+          <Select value={mentor} onValueChange={(v) => { setMentor(v); const only = meetings.filter((x) => x.mentor.email === v); setMeetingId(only.length === 1 ? only[0].id : ""); }}>
+            <SelectTrigger className="h-9 text-sm">
+              <SelectValue placeholder={choices.isLoading ? "Loading the meetings…" : "Pick the mentor, or None"} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none" className="text-sm">None — no mentor held a meeting</SelectItem>
+              {mentors.map((x) => (
+                <SelectItem key={x.email} value={x.email} className="text-sm">{x.name} · {x.count} meeting{x.count === 1 ? "" : "s"}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {mentor && mentor !== "none" && (
+            <Select value={meetingId} onValueChange={setMeetingId}>
+              <SelectTrigger className="h-9 text-sm"><SelectValue placeholder="Which meeting" /></SelectTrigger>
+              <SelectContent>
+                {ofMentor.map((x) => (
+                  <SelectItem key={x.id} value={x.id} className="text-sm">
+                    {meetingDay(x.startsAt)} · {x.title}{x.client ? " · with this client" : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          {choices.isError && <p className="text-xs text-red-600">The LMS couldn&apos;t be reached for the meetings. Try again in a moment.</p>}
+          {!choices.isLoading && !choices.isError && meetings.length === 0 && (
+            <p className="text-xs text-muted-foreground">No held meetings with a mentor by the closer or the lead&apos;s owner before this close — only None can be picked.</p>
+          )}
+          <p className="text-xs text-amber-700 dark:text-amber-400">Saving counts this sale&apos;s commission again, even if it has been paid.</p>
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => setEditing(false)} disabled={save.isPending}>Cancel</Button>
+            <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={submit} disabled={!ready || save.isPending}>
+              {save.isPending && <Loader2 className="h-3 w-3 animate-spin" />} Save
+            </Button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
