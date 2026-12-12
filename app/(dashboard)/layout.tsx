@@ -16,6 +16,7 @@ import { SaleCelebration } from "@/components/shared/SaleCelebration";
 import { RewardsPopup } from "@/components/rewards/RewardsPopup";
 import api from "@/lib/axios";
 import { useActivityHeartbeat } from "@/hooks/useActivityHeartbeat";
+import { useActivityTracker } from "@/hooks/useActivityTracker";
 import type { AuthUser } from "@/types";
 
 // The permission a page needs. Most pages share their URL's name with their
@@ -37,6 +38,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   useSyncedCurrency();
   // Every minute the app is open: whether anyone used it — the Activity page and idle alerts.
   useActivityHeartbeat();
+  // The pages opened and the recordings listened to, for the Activity page's Timeline (2026-12-12).
+  useActivityTracker();
 
   // Permissions are saved at login; refresh them on every app open so role
   // changes reach people without a logout. On failure keep what we have.
