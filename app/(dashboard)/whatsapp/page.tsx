@@ -16,8 +16,9 @@ import { cn } from "@/lib/utils";
 import { Composer, shortTime, Thread, WA_GREEN } from "@/components/whatsapp/waUi";
 import {
   errMsg, useWhatsAppChatActions, useWhatsAppChats, useWhatsAppFetchOlder, useWhatsAppLeadOptions, useWhatsAppLink, useWhatsAppMessages, useWhatsAppNewChat, useWhatsAppSend,
-  useWhatsAppSharing, useWhatsAppStatus, type WAChat, type WALeadOption, type WAOwner, type WAStatusAnswer,
+  useWhatsAppSharing, useWhatsAppStatus, type WAChat, type WALeadOption, type WAMessage, type WAOwner, type WAStatusAnswer,
 } from "@/hooks/useWhatsApp";
+import { ForwardDialog } from "@/components/whatsapp/ForwardDialog";
 import { RecentFollowups } from "@/components/whatsapp/RecentFollowups";
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -295,6 +296,9 @@ function WhatsAppPage() {
   const [draft, setDraft] = useState<WAChat | null>(null);          // a chat started from a lead, before its first message
   const [picking, setPicking] = useState<{ lead: WALeadOption; numbers: string[] } | null>(null);
   const [linking, setLinking] = useState(false);
+  // Reply and forward on a message (2026-12-13, as in the Remote CRM): the one being replied to, and the one being forwarded.
+  const [replying, setReplying] = useState<WAMessage | null>(null);
+  const [forwarding, setForwarding] = useState<WAMessage | null>(null);
   // Full screen: the chats and the chat fill the window — the browser's own full screen where it has one; Esc leaves.
   const [full, setFull] = useState(false);
   const toggleFull = () => {
@@ -325,6 +329,7 @@ function WhatsAppPage() {
   // How far back the open chat shows: 300 at a time; past what the CRM holds, the phone is asked for older ones.
   const [limit, setLimit] = useState(300);
   useEffect(() => { setLimit(300); }, [chatId, viewing]);
+  useEffect(() => { setReplying(null); }, [chatId, viewing]);   // another chat: not replying there
   const { data: thread } = useWhatsAppMessages(viewing, chatId, limit);
   const fetchOlder = useWhatsAppFetchOlder();
   const loadOlder = () => {
@@ -359,17 +364,21 @@ function WhatsAppPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mine, chat?.chat, chat?.unread]);
 
+  // A reply goes as a quote of the message picked; the bar closes once it is sent (and stays if it wasn't).
+  const replyTo = replying?.id;
   const sendText = async (text: string) => {
     if (!chat) return;
     try {
-      const r = await send.text.mutateAsync({ chat: chat.chat, text });
+      const r = await send.text.mutateAsync({ chat: chat.chat, text, ...(replyTo ? { replyTo } : {}) });
+      setReplying(null);
       if (r?.chat && r.chat !== chatId) setChatId(r.chat);
     } catch (e) { toast.error(errMsg(e, "Not sent")); throw e; }
   };
   const sendFile = async (file: File, caption: string, voice = false) => {
     if (!chat) return;
     try {
-      const r = await send.file.mutateAsync({ chat: chat.chat, file, caption, voice });
+      const r = await send.file.mutateAsync({ chat: chat.chat, file, caption, voice, ...(replyTo ? { replyTo } : {}) });
+      setReplying(null);
       if (r?.chat && r.chat !== chatId) setChatId(r.chat);
     } catch (e) { toast.error(errMsg(e, "Not sent")); throw e; }
   };
@@ -536,9 +545,11 @@ function WhatsAppPage() {
                       </motion.div>
                     </div>
                   )}
-                  <Thread messages={thread?.messages ?? []} className="min-h-0 flex-1" empty={canSend ? "Write the first message" : "No messages yet"} />
+                  <Thread messages={thread?.messages ?? []} className="min-h-0 flex-1" empty={canSend ? "Write the first message" : "No messages yet"}
+                    onReply={canSend ? setReplying : undefined}
+                    onForward={st.me.status === "connected" ? setForwarding : undefined} />
                   {canSend
-                    ? <Composer onSendText={sendText} onSendFile={sendFile} />
+                    ? <Composer onSendText={sendText} onSendFile={sendFile} replying={replying} onCancelReply={() => setReplying(null)} />
                     : <p className="border-t bg-muted/50 p-3 text-center text-xs text-muted-foreground">{mine ? "Link your WhatsApp to reply" : "Read only — they reply from their own WhatsApp"}</p>}
                 </>
               )}
@@ -554,6 +565,7 @@ function WhatsAppPage() {
       {/* The follow-ups the CRM sent on its own (Settings → WhatsApp follow-ups) */}
       {!full && <RecentFollowups />}
 
+      <ForwardDialog message={forwarding} myId={myPhone} onClose={() => setForwarding(null)} />
       <LinkLeadDialog open={linking} onOpenChange={setLinking} ownerId={viewing} chat={chat} />
       <NewChatDialog open={newChat} onOpenChange={setNewChat} mates={mates}
         from={st.me.sharedFrom ? `${st.me.sharedFrom.name}'s WhatsApp${st.me.phone ? ` (${fmtPhone(st.me.phone)})` : ""}` : `your WhatsApp${st.me.phone ? ` (${fmtPhone(st.me.phone)})` : ""}`}
