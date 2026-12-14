@@ -178,6 +178,7 @@ interface TeamDashboardData {
     repeated: number;
     callback: number;
     cnc: number;
+    language_barrier?: number; // 2026-12-14
   };
   memberRankings: Array<{
     user: Pick<User, "_id" | "name" | "email" | "designation">;
@@ -192,6 +193,7 @@ interface TeamDashboardData {
     repeated: number;
     callback: number;
     cnc: number;
+    language_barrier?: number; // 2026-12-14
     totalPayments: number;
     closureRate: number;
   }>;

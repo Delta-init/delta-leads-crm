@@ -9,7 +9,8 @@ export type LeadStatus =
   | "mia"
   | "repeated"
   | "callback"
-  | "cnc";
+  | "cnc"
+  | "language_barrier"; // 2026-12-14
 
 // ── Overview ──────────────────────────────────────────────────────────────────
 
@@ -57,6 +58,7 @@ export interface TimelinePoint {
   repeated:         number;
   callback:         number;
   cnc:              number;
+  language_barrier: number;
 }
 
 // ── User Rankings ─────────────────────────────────────────────────────────────
@@ -84,6 +86,7 @@ export interface UserRankItem {
   repeated:         number;
   callback:         number;
   cnc:              number;
+  language_barrier: number;
   conversionRate:   number;
 }
 
@@ -108,6 +111,7 @@ export interface TeamRankItem {
   repeated:         number;
   callback:         number;
   cnc:              number;
+  language_barrier: number;
   thisMonth:        number;
   conversionRate:   number;
 }
@@ -138,6 +142,7 @@ export interface TeamSplitSummaryItem {
   repeated:         number;
   callback:         number;
   cnc:              number;
+  language_barrier: number;
   conversionRate:   number;
 }
 
